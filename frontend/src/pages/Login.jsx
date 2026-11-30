@@ -20,6 +20,7 @@ function Login() {
       localStorage.setItem("token", response.data.token);
 
       localStorage.setItem("username", response.data.user.username);
+      localStorage.setItem("userId", String(response.data.user.id));
 
       navigate("/dashboard");
     } catch (error) {

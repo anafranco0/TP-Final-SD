@@ -1,0 +1,134 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: sd-chat-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-chat_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-chat_pass}
+      POSTGRES_DB: ${POSTGRES_DB:-chat_db}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-chat_user} -d ${POSTGRES_DB:-chat_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - chat_network
+
+  redis:
+    image: redis:7-alpine
+    container_name: sd-chat-redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - chat_network
+
+  auth-api:
+    build:
+      context: ./auth-api
+      dockerfile: Dockerfile
+    container_name: sd-auth-api
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-chat_user}:${POSTGRES_PASSWORD:-chat_pass}@postgres:5432/${POSTGRES_DB:-chat_db}
+      JWT_SECRET: ${JWT_SECRET:-super-secret-sd-key-change-in-prod}
+      JWT_SECRET_KEY: ${JWT_SECRET:-super-secret-sd-key-change-in-prod}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - chat_network
+
+  chat-service-1:
+    build:
+      context: ./chat-service
+      dockerfile: Dockerfile
+    container_name: sd-chat-service-1
+    environment:
+      INSTANCE_NAME: chat-replica-1
+      DATABASE_URL: postgresql://${POSTGRES_USER:-chat_user}:${POSTGRES_PASSWORD:-chat_pass}@postgres:5432/${POSTGRES_DB:-chat_db}
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET: ${JWT_SECRET:-super-secret-sd-key-change-in-prod}
+      CORS_ORIGINS: "*"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5001/api/chat/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - chat_network
+
+  chat-service-2:
+    build:
+      context: ./chat-service
+      dockerfile: Dockerfile
+    container_name: sd-chat-service-2
+    environment:
+      INSTANCE_NAME: chat-replica-2
+      DATABASE_URL: postgresql://${POSTGRES_USER:-chat_user}:${POSTGRES_PASSWORD:-chat_pass}@postgres:5432/${POSTGRES_DB:-chat_db}
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET: ${JWT_SECRET:-super-secret-sd-key-change-in-prod}
+      CORS_ORIGINS: "*"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5001/api/chat/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - chat_network
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: sd-frontend
+    networks:
+      - chat_network
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: sd-chat-nginx
+    ports:
+      - "8080:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      auth-api:
+        condition: service_healthy
+      chat-service-1:
+        condition: service_healthy
+      chat-service-2:
+        condition: service_healthy
+      frontend:
+        condition: service_started
+    networks:
+      - chat_network
+
+volumes:
+  postgres_data:
+
+networks:
+  chat_network:
+    driver: bridge

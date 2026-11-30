@@ -1,0 +1,4 @@
+-r requirements.txt
+gunicorn>=22.0,<24.0
+gevent>=24.2,<26.0
+gevent-websocket>=0.10.1

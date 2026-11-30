@@ -1,46 +1,110 @@
-# TP-Final-SD
+# Sistema de Chat Distribuído — TP Final (Parte A + Parte B)
 
-Tem que fazer pip install -r requirements.txt
+Sistema completo de chat distribuído em tempo real integrado com **Nginx** (`least_conn`), **Auth API (Parte A)**, **2 réplicas do Chat Service (Parte B)**, **Redis 7 Pub/Sub**, **PostgreSQL 16** e **Front-end React**.
 
-1. Backend (Flask)
+---
 
-Abra um terminal na pasta:
+## Arquitetura Integrada
 
-Plain Text
-TP-Final-SD/auth-api
+```text
+Navegador / Locust (http://localhost:8080)
+          │
+          ▼
+     Nginx (8080:80)
+      ├── /               ──► frontend (React + Vite)
+      ├── /api/auth/      ──► auth-api (Flask + JWT HS256)
+      ├── /api/chat/      ──► chat-service-1 / chat-service-2 (least_conn)
+      └── /socket.io/     ──► chat-service-1 / chat-service-2 (WebSocket)
+                                       │
+                        ┌──────────────┴──────────────┐
+                        ▼                             ▼
+                  PostgreSQL 16                    Redis 7
+            (users, rooms, messages)      (Pub/Sub entre réplicas)
+```
 
-Execute:
+---
 
-Shell
-python app.py
+## 1. Como Rodar Tudo com Docker (Recomendado)
 
-Se estiver usando Socket.IO corretamente, deve aparecer algo parecido com:
+Na raiz do projeto:
 
-Plain Text
+```powershell
+docker compose up --build -d
+```
 
-- Running on http://127.0.0.1:5000
+Verifique se os 7 containers subiram saudáveis:
 
-ou mensagens do Flask-SocketIO.
+```powershell
+docker compose ps
+```
 
-⚠️ Deixe esse terminal aberto.
+Acesse a aplicação no navegador:
+- **Front-end React:** http://localhost:8080
+- **Health do Chat (balanceado):** http://localhost:8080/api/chat/health
 
-2. Frontend (React)
+> **Teste rápido com 2 usuários:** abra `http://localhost:8080` em duas janelas (uma normal e uma anônima), cadastre 2 usuários em `/register`, faça login e crie um grupo 1:N ou clique em um usuário para conversar 1:1 em tempo real.
 
-Abra um segundo terminal.
+---
 
-Entre na pasta:
+## 2. Rodar Testes Automatizados (`pytest`)
 
-Plain Text
-TP-Final-SD/frontend
+Os testes unitários e de integração da Parte B usam `sqlite:///:memory:` e rodam sem Docker:
 
-Execute:
+```powershell
+cd chat-service
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\.venv\Scripts\python.exe -m pytest -v
+```
 
-Shell
-npm run dev
+---
 
-Deve aparecer:
+## 3. Testar Alta Disponibilidade (Failover)
 
-Plain Text
-Local: http://localhost:5173/
+Com o Docker Compose rodando:
 
-⚠️ Deixe esse terminal aberto também.
+```powershell
+# Simular queda da réplica 1
+docker compose stop chat-service-1
+
+# O sistema continua respondendo pela réplica 2
+1..4 | ForEach-Object { (Invoke-RestMethod http://localhost:8080/api/chat/health).instance }
+
+# Subir a réplica 1 novamente
+docker compose start chat-service-1
+```
+
+---
+
+## 4. Teste de Carga e Concorrência (Locust — 100 usuários e 20 grupos)
+
+Com o Docker Compose no ar em `http://localhost:8080`:
+
+```powershell
+cd load-tests
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+**Integrado com a Parte A (`auth-api` emitindo os tokens reais):**
+```powershell
+$env:AUTH_URL = "http://localhost:8080/api/auth"
+.\.venv\Scripts\locust.exe -f locustfile.py --headless -u 100 -r 20 -t 60s --host http://localhost:8080
+```
+
+**Testando apenas a Parte B (JWT local via `JWT_SECRET`):**
+```powershell
+$env:AUTH_URL = ""
+.\.venv\Scripts\locust.exe -f locustfile.py --headless -u 100 -r 20 -t 60s --host http://localhost:8080
+```
+
+Ao final, o script exibe o relatório de quantas requisições REST, conexões WebSocket e mensagens foram atendidas por `chat-replica-1` vs `chat-replica-2`.
+
+---
+
+## 5. Desligar o Ambiente
+
+```powershell
+docker compose down      # Para os containers mantendo o banco
+docker compose down -v   # Para os containers e apaga o volume do banco
+```
