@@ -1,54 +1,69 @@
-# Sistema de Chat Distribuído — TP Final (Parte A + Parte B)
+# TP-Final-SD - Sistema de Chat Distribuído
 
-Sistema completo de chat distribuído em tempo real integrado com **Nginx** (`least_conn`), **Auth API (Parte A)**, **2 réplicas do Chat Service (Parte B)**, **Redis 7 Pub/Sub**, **PostgreSQL 16** e **Front-end React**.
+Projeto da disciplina de Sistemas Distribuídos com autenticação via JWT (`auth-api`), front-end em React (`frontend`), microsserviço de chat em Flask/Socket.IO replicado em duas instâncias (`chat-service`), Redis para sincronização entre réplicas, PostgreSQL para persistência e Nginx fazendo o balanceamento de carga.
 
----
+## Pré-requisitos
 
-## Arquitetura Integrada
+- **Docker Desktop** instalado e aberto (não precisa instalar PostgreSQL, Redis, Nginx nem Node.js na máquina)
+- **Git**
+- **Python 3.11+** (só se for rodar os testes do `pytest` ou o `Locust` fora do Docker)
 
-```text
-Navegador / Locust (http://localhost:8080)
-          │
-          ▼
-     Nginx (8080:80)
-      ├── /               ──► frontend (React + Vite)
-      ├── /api/auth/      ──► auth-api (Flask + JWT HS256)
-      ├── /api/chat/      ──► chat-service-1 / chat-service-2 (least_conn)
-      └── /socket.io/     ──► chat-service-1 / chat-service-2 (WebSocket)
-                                       │
-                        ┌──────────────┴──────────────┐
-                        ▼                             ▼
-                  PostgreSQL 16                    Redis 7
-            (users, rooms, messages)      (Pub/Sub entre réplicas)
+## Como rodar o projeto completo
+
+1. Clone o repositório e entre na pasta:
+
+```bash
+git clone <url-do-repositorio>
+cd TP-Final-SD
 ```
 
----
+2. Suba todos os serviços com o Docker Compose (garanta que o Docker Desktop já está aberto):
 
-## 1. Como Rodar Tudo com Docker (Recomendado)
-
-Na raiz do projeto:
-
-```powershell
+```bash
 docker compose up --build -d
 ```
 
-Verifique se os 7 containers subiram saudáveis:
+Na primeira vez demora um pouco porque baixa as imagens e compila o front-end e os serviços Python.
 
-```powershell
+3. Confira se todos os 7 containers subiram (`postgres`, `redis`, `auth-api`, `chat-service-1`, `chat-service-2`, `frontend` e `nginx`):
+
+```bash
 docker compose ps
 ```
 
-Acesse a aplicação no navegador:
-- **Front-end React:** http://localhost:8080
-- **Health do Chat (balanceado):** http://localhost:8080/api/chat/health
+4. Acesse no navegador:
 
-> **Teste rápido com 2 usuários:** abra `http://localhost:8080` em duas janelas (uma normal e uma anônima), cadastre 2 usuários em `/register`, faça login e crie um grupo 1:N ou clique em um usuário para conversar 1:1 em tempo real.
+```text
+http://localhost:8080
+```
 
----
+Para testar conversa entre dois usuários ao mesmo tempo, abra uma janela normal e uma janela anônima em `http://localhost:8080`, cadastre dois usuários em `/register`, faça login e entre no chat pelo Dashboard.
 
-## 2. Rodar Testes Automatizados (`pytest`)
+## Testar o balanceamento e alta disponibilidade
 
-Os testes unitários e de integração da Parte B usam `sqlite:///:memory:` e rodam sem Docker:
+Para ver o Nginx alternando entre as duas réplicas (`chat-replica-1` e `chat-replica-2`), abra `http://localhost:8080/api/chat/health` algumas vezes ou rode no PowerShell:
+
+```powershell
+1..6 | ForEach-Object { (Invoke-RestMethod http://localhost:8080/api/chat/health).instance }
+```
+
+Para simular a queda de uma réplica e testar a tolerância a falhas:
+
+```powershell
+docker compose stop chat-service-1
+```
+
+O chat continua funcionando normalmente pela `chat-replica-2`. Para ligar a réplica 1 de volta:
+
+```powershell
+docker compose start chat-service-1
+```
+
+## Rodar os testes unitários e de integração (`pytest`)
+
+Os testes do `chat-service` usam SQLite em memória e rodam sem precisar do Docker.
+
+**Windows (PowerShell):**
 
 ```powershell
 cd chat-service
@@ -57,28 +72,18 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pytest -v
 ```
 
----
+**Linux / macOS:**
 
-## 3. Testar Alta Disponibilidade (Failover)
-
-Com o Docker Compose rodando:
-
-```powershell
-# Simular queda da réplica 1
-docker compose stop chat-service-1
-
-# O sistema continua respondendo pela réplica 2
-1..4 | ForEach-Object { (Invoke-RestMethod http://localhost:8080/api/chat/health).instance }
-
-# Subir a réplica 1 novamente
-docker compose start chat-service-1
+```bash
+cd chat-service
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements-dev.txt
+.venv/bin/python -m pytest -v
 ```
 
----
+## Rodar o teste de carga (`Locust`)
 
-## 4. Teste de Carga e Concorrência (Locust — 100 usuários e 20 grupos)
-
-Com o Docker Compose no ar em `http://localhost:8080`:
+Com o `docker compose` rodando na porta `8080`, crie o ambiente virtual na pasta `load-tests`:
 
 ```powershell
 cd load-tests
@@ -86,25 +91,23 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-**Integrado com a Parte A (`auth-api` emitindo os tokens reais):**
+Para rodar com 100 usuários simultâneos e 20 grupos durante 60 segundos usando a `auth-api`:
+
 ```powershell
 $env:AUTH_URL = "http://localhost:8080/api/auth"
 .\.venv\Scripts\locust.exe -f locustfile.py --headless -u 100 -r 20 -t 60s --host http://localhost:8080
 ```
 
-**Testando apenas a Parte B (JWT local via `JWT_SECRET`):**
-```powershell
-$env:AUTH_URL = ""
-.\.venv\Scripts\locust.exe -f locustfile.py --headless -u 100 -r 20 -t 60s --host http://localhost:8080
+No final da execução aparece o resumo com quantas requisições e mensagens cada réplica atendeu.
+
+## Parar os containers
+
+```bash
+docker compose down
 ```
 
-Ao final, o script exibe o relatório de quantas requisições REST, conexões WebSocket e mensagens foram atendidas por `chat-replica-1` vs `chat-replica-2`.
+Se quiser limpar também os dados salvos no banco do PostgreSQL:
 
----
-
-## 5. Desligar o Ambiente
-
-```powershell
-docker compose down      # Para os containers mantendo o banco
-docker compose down -v   # Para os containers e apaga o volume do banco
+```bash
+docker compose down -v
 ```
