@@ -106,3 +106,127 @@ textarea {
   width: 100%;
   margin-bottom: 20px;
 }
+
+.theme-toggle {
+  position: fixed;
+  top: 14px;
+  right: 16px;
+  z-index: 1000;
+  padding: 8px 12px;
+  font-size: 13px;
+  border-radius: 8px;
+  border: 1px solid #3f3f46;
+  background-color: #1f2937;
+  color: #f9fafb;
+}
+
+body.light-mode {
+  background-color: #f3f4f6;
+  color: #111827;
+}
+
+body.light-mode h1,
+body.light-mode h2,
+body.light-mode h3 {
+  color: #111827;
+}
+
+body.light-mode a {
+  color: #1d4ed8;
+}
+
+body.light-mode input,
+body.light-mode textarea {
+  background-color: #ffffff;
+  color: #111827;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+}
+
+body.light-mode button {
+  background-color: #2563eb;
+  color: #ffffff;
+  border: none;
+  border-radius: 6px;
+}
+
+body.light-mode .theme-toggle {
+  background-color: #ffffff;
+  color: #111827;
+  border: 1px solid #d1d5db;
+}
+
+body.light-mode .sidebar {
+  background: #ffffff;
+  border-right: 1px solid #d1d5db;
+}
+
+body.light-mode .sidebar li:hover {
+  background: #e5e7eb;
+}
+
+body.light-mode .active-chat {
+  background: #2563eb;
+  color: #ffffff;
+}
+
+body.light-mode .chat-header {
+  border-bottom: 1px solid #e5e7eb;
+  padding: 12px 20px;
+}
+
+body.light-mode .me {
+  background: #2563eb;
+  color: #ffffff;
+}
+
+body.light-mode .other {
+  background: #e5e7eb;
+  color: #111827;
+}
+
+body.light-mode .message-input {
+  border-top: 1px solid #e5e7eb;
+  background: #ffffff;
+}
+
+.member-picker {
+  max-height: 120px;
+  overflow-y: auto;
+  border: 1px solid #333;
+  border-radius: 6px;
+  padding: 8px;
+  margin-bottom: 10px;
+  background: #141414;
+}
+
+.member-picker-title {
+  font-size: 12px;
+  color: #9ca3af;
+  margin-bottom: 6px;
+}
+
+.member-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 2px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.sidebar .member-option input[type="checkbox"] {
+  width: auto;
+  margin: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+body.light-mode .member-picker {
+  background: #f9fafb;
+  border-color: #d1d5db;
+}
+
+body.light-mode .member-picker-title {
+  color: #4b5563;
+}

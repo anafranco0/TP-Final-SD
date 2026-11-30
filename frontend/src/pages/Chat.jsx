@@ -27,6 +27,7 @@ function Chat() {
   const [selectedTarget, setSelectedTarget] = useState(null);
   const [participants, setParticipants] = useState([]);
   const [newGroup, setNewGroup] = useState("");
+  const [selectedGroupMembers, setSelectedGroupMembers] = useState([]);
   const [groups, setGroups] = useState([]);
   const [conversations, setConversations] = useState([]);
 
@@ -36,16 +37,16 @@ function Chat() {
   const loadChatLists = useCallback(async () => {
     if (!token) return;
     try {
-      const [usersRes, groupsRes] = await Promise.all([
+      const [usersRes, roomsRes] = await Promise.all([
         authApi.get("/users"),
-        chatApi.get("/rooms/public"),
+        chatApi.get("/rooms"),
       ]);
       setConversations(
         (usersRes.data.users || []).filter(
           (u) => String(u.id) !== String(userId)
         )
       );
-      setGroups(groupsRes.data.rooms || []);
+      setGroups((roomsRes.data.rooms || []).filter((r) => r.is_group));
     } catch (err) {
       console.error("Erro ao carregar conversas:", err);
     }
@@ -66,6 +67,7 @@ function Chat() {
     if (!token) return;
 
     loadChatLists();
+    const intervalId = setInterval(loadChatLists, 5000);
 
     const socket = createChatSocket(token);
     socketRef.current = socket;
@@ -97,6 +99,7 @@ function Chat() {
     });
 
     return () => {
+      clearInterval(intervalId);
       socket.disconnect();
       socketRef.current = null;
     };
@@ -109,6 +112,9 @@ function Chat() {
     activeRoomIdRef.current = room.id;
 
     if (room.is_group) {
+      if (room.members) {
+        setParticipants(room.members);
+      }
       loadRoomParticipants(room.id);
     } else {
       setParticipants([]);
@@ -148,15 +154,7 @@ function Chat() {
   }
 
   async function selectGroup(group) {
-    try {
-      if (!group.is_member) {
-        await chatApi.post(`/rooms/${group.id}/members`, {});
-        await loadChatLists();
-      }
-      await openRoom(group, group.name);
-    } catch (err) {
-      console.error("Erro ao entrar no grupo:", err);
-    }
+    await openRoom(group, group.name);
   }
 
   function sendMessage() {
@@ -178,17 +176,33 @@ function Chat() {
     setMessage("");
   }
 
+  function toggleGroupMember(id) {
+    const strId = String(id);
+    setSelectedGroupMembers((prev) =>
+      prev.includes(strId)
+        ? prev.filter((item) => item !== strId)
+        : [...prev, strId]
+    );
+  }
+
   async function createGroup() {
     if (!newGroup.trim()) return;
+
+    const members = conversations
+      .filter((u) => selectedGroupMembers.includes(String(u.id)))
+      .map((u) => ({ user_id: u.id, username: u.username }));
 
     try {
       const res = await chatApi.post("/rooms", {
         name: newGroup.trim(),
         is_group: true,
+        members,
       });
       setNewGroup("");
+      setSelectedGroupMembers([]);
       await loadChatLists();
       if (res.data.room) {
+        setParticipants(res.data.room.members || []);
         await openRoom(res.data.room, res.data.room.name);
       }
     } catch (err) {
@@ -207,6 +221,22 @@ function Chat() {
           value={newGroup}
           onChange={(e) => setNewGroup(e.target.value)}
         />
+
+        {conversations.length > 0 && (
+          <div className="member-picker">
+            <div className="member-picker-title">Participantes do grupo:</div>
+            {conversations.map((chatUser) => (
+              <label key={chatUser.id} className="member-option">
+                <input
+                  type="checkbox"
+                  checked={selectedGroupMembers.includes(String(chatUser.id))}
+                  onChange={() => toggleGroupMember(chatUser.id)}
+                />
+                <span>{chatUser.username}</span>
+              </label>
+            ))}
+          </div>
+        )}
 
         <button className="group-button" onClick={createGroup}>
           Criar Grupo
